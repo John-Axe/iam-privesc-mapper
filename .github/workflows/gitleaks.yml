@@ -25,3 +25,15 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dlp-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: DLP secret & PII scan (dlp-secret-pii-scanner)
+        uses: John-Axe/dlp-secret-pii-scanner@e95120997b250726e24bff9b2859178c888640e2 # main, adds PII detection on top of gitleaks' secret-only coverage
+        with:
+          fail-on: high
