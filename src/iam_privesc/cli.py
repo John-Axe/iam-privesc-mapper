@@ -10,6 +10,7 @@ from .detect import run_detection
 from .parser import load_authorization_details
 from .render import render_png, to_mermaid
 from .report import to_json, to_markdown
+from .shared_finding import write_shared_findings_jsonl
 
 DEFAULT_FIXTURE = os.path.join(os.path.dirname(__file__), "..", "..", "fixtures", "sample_account.json")
 
@@ -35,6 +36,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out-dir", default="out", help="Directory to write reports/graph into.")
     parser.add_argument(
         "--account-label", default=None, help="Label for the account in reports (default: input filename)."
+    )
+    parser.add_argument(
+        "--emit-findings",
+        default=None,
+        help="Also write findings.jsonl (shared ecosystem finding schema) to this path, "
+        "for observability-stack's Promtail to tail. Overwritten each run.",
     )
     return parser
 
@@ -67,6 +74,9 @@ def main(argv: list[str] | None = None) -> int:
     with open(mmd_path, "w", encoding="utf-8") as f:
         f.write(to_mermaid(graph) + "\n")
     png_path = render_png(graph, png_stem + ".png")
+
+    if args.emit_findings:
+        write_shared_findings_jsonl(findings, args.emit_findings)
 
     print(f"Principals analyzed: {graph.number_of_nodes()}")
     print(f"Findings: {len(findings)}")
