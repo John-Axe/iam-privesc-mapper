@@ -11,3 +11,4 @@ out/
 .coverage
 *.png
 !docs/**/*.png
+findings.jsonl
