@@ -6,7 +6,7 @@ import json
 
 import networkx as nx
 
-from .models import Principal
+from .models import Principal, _as_list
 
 
 def _policy_documents_by_arn(policies: list[dict]) -> dict[str, dict]:
@@ -18,7 +18,7 @@ def _policy_documents_by_arn(policies: list[dict]) -> dict[str, dict]:
         default = next((v for v in versions.values() if v.get("IsDefaultVersion")), None)
         out[policy["Arn"]] = {
             "name": policy.get("PolicyName", policy["Arn"]),
-            "default_document": default["Document"] if default else {},
+            "default_document": default.get("Document", {}) if default else {},
             "default_version_id": default["VersionId"] if default else None,
             "all_versions": versions,
         }
@@ -110,9 +110,9 @@ def _trust_allows(role: Principal, principal_arn: str) -> bool:
     for stmt in role.trust_statements:
         if stmt.get("Effect") != "Allow":
             continue
-        aws_principals = stmt.get("Principal", {}).get("AWS", [])
-        if isinstance(aws_principals, str):
-            aws_principals = [aws_principals]
-        if principal_arn in aws_principals:
+        principal = stmt.get("Principal", {})
+        if not isinstance(principal, dict):
+            continue  # "Principal": "*" (public trust) or other non-dict forms
+        if principal_arn in _as_list(principal.get("AWS")):
             return True
     return False

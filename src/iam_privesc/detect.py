@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import networkx as nx
 
-from .models import Principal
+from .models import Principal, _as_list, statements_from_document
 from .parser import build_graph, non_default_policy_versions
 from .techniques import SEVERITY_ORDER, TECHNIQUES
 
@@ -71,41 +71,42 @@ def _role_trust_allows_service(role: Principal, service_principal: str) -> bool:
     for stmt in role.trust_statements:
         if stmt.get("Effect") != "Allow":
             continue
-        services = stmt.get("Principal", {}).get("Service", [])
-        if isinstance(services, str):
-            services = [services]
-        if service_principal in services:
+        principal = stmt.get("Principal", {})
+        if not isinstance(principal, dict):
+            continue  # "Principal": "*" (public trust) or other non-dict forms
+        if service_principal in _as_list(principal.get("Service")):
             return True
     return False
 
 
 def detect_pass_role(principals: dict[str, Principal], graph: nx.DiGraph) -> list[Finding]:
     findings: list[Finding] = []
-    service_actions = {
-        "passrole_lambda": ("lambda:createfunction", "lambda:invokefunction", "lambda.amazonaws.com"),
-        "passrole_ec2": ("ec2:runinstances", "ec2.amazonaws.com"),
-    }
-    by_id = {t["id"]: t for t in TECHNIQUES}
+    pass_role_techniques = [t for t in TECHNIQUES if t["category"] == "pass_role"]
 
-    for technique_id, spec in service_actions.items():
-        *actions, service_principal = spec
-        technique = by_id[technique_id]
+    for technique in pass_role_techniques:
+        service_principal = technique.get("service_principal")
+        if not service_principal:
+            continue
+        extra_actions = [a.lower() for a in technique["required_actions"] if a.lower() != "iam:passrole"]
+
         for arn, p in principals.items():
             if p.is_admin_equivalent():
                 continue
             if not p.has_action("iam:passrole"):
                 continue
-            if not all(p.has_action(a) for a in actions):
+            if not all(p.has_action(a) for a in extra_actions):
                 continue
             passed_roles = [
                 v for u, v, d in graph.out_edges(arn, data=True) if d.get("kind") == "pass_role"
             ]
             for role_arn in passed_roles:
-                role = principals[role_arn]
+                role = principals.get(role_arn)
+                if role is None:
+                    continue
                 if not role.allow_statements:
-                    continue  # role grants nothing interesting
+                    continue
                 if not _role_trust_allows_service(role, service_principal):
-                    continue  # the service can't actually assume this role
+                    continue
                 findings.append(
                     Finding(
                         principal_arn=arn,
@@ -114,7 +115,7 @@ def detect_pass_role(principals: dict[str, Principal], graph: nx.DiGraph) -> lis
                         technique_name=technique["name"],
                         severity=technique["severity"],
                         description=technique["description"],
-                        enabling_permissions=["iam:PassRole", *actions],
+                        enabling_permissions=technique["required_actions"],
                         target=role.name,
                         target_arn=role_arn,
                     )
@@ -130,11 +131,20 @@ def detect_rollback(principals: dict[str, Principal], auth_details: dict) -> lis
     technique = next(t for t in TECHNIQUES if t["id"] == "set_default_policy_version")
     versions_by_policy = non_default_policy_versions(auth_details)
 
+    group_policy_arns: dict[str, list[str]] = {
+        g["GroupName"]: [a["PolicyArn"] for a in g.get("AttachedManagedPolicies", [])]
+        for g in auth_details.get("GroupDetailList", [])
+    }
+
     arn_to_attached_policy_arns: dict[str, list[str]] = {}
     for user in auth_details.get("UserDetailList", []):
-        arn_to_attached_policy_arns[user["Arn"]] = [
-            a["PolicyArn"] for a in user.get("AttachedManagedPolicies", [])
+        direct = [a["PolicyArn"] for a in user.get("AttachedManagedPolicies", [])]
+        inherited = [
+            a
+            for gname in user.get("GroupList", [])
+            for a in group_policy_arns.get(gname, [])
         ]
+        arn_to_attached_policy_arns[user["Arn"]] = direct + inherited
     for role in auth_details.get("RoleDetailList", []):
         arn_to_attached_policy_arns[role["Arn"]] = [
             a["PolicyArn"] for a in role.get("AttachedManagedPolicies", [])
@@ -151,8 +161,8 @@ def detect_rollback(principals: dict[str, Principal], auth_details: dict) -> lis
                 v
                 for v in non_default
                 if any(
-                    s.get("Effect") == "Allow" and s.get("Action") == "*" and s.get("Resource") == "*"
-                    for s in v.get("Document", {}).get("Statement", [])
+                    stmt.effect == "Allow" and "*" in stmt.actions and "*" in stmt.resources
+                    for stmt in statements_from_document(v.get("Document", {}))
                 )
             ]
             if risky:
@@ -219,12 +229,20 @@ def run_detection(auth_details: dict) -> tuple[dict[str, Principal], nx.DiGraph,
 
     for f in findings:
         if f.target_arn and f.target_arn in principals:
-            graph.add_edge(
-                f.principal_arn,
-                f.target_arn,
-                kind="escalation",
-                technique=f.technique_id,
-                label=f.technique_name,
-            )
+            if graph.has_edge(f.principal_arn, f.target_arn):
+                # Promote an existing capability edge (e.g. pass_role) to an
+                # escalation finding without overwriting its original kind/style.
+                graph[f.principal_arn][f.target_arn].update(
+                    escalation=True, technique=f.technique_id, label=f.technique_name
+                )
+            else:
+                graph.add_edge(
+                    f.principal_arn,
+                    f.target_arn,
+                    kind="escalation",
+                    escalation=True,
+                    technique=f.technique_id,
+                    label=f.technique_name,
+                )
 
     return principals, graph, findings
