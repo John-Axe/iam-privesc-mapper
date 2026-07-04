@@ -8,6 +8,7 @@ venv/
 build/
 dist/
 out/
+out-*/
 .coverage
 *.png
 !docs/**/*.png

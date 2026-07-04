@@ -34,7 +34,7 @@ class Statement:
         return cls(
             effect=d.get("Effect", "Deny"),
             actions=[a.lower() for a in _as_list(d.get("Action"))],
-            resources=_as_list(d.get("Resource")) or ["*"],
+            resources=_as_list(d.get("Resource", ["*"])),
         )
 
 

@@ -96,6 +96,7 @@ TECHNIQUES = [
         "category": "pass_role",
         "severity": "critical",
         "required_actions": ["iam:PassRole", "lambda:CreateFunction", "lambda:InvokeFunction"],
+        "service_principal": "lambda.amazonaws.com",
         "description": (
             "Can pass a privileged role to a new Lambda function and invoke it, "
             "executing arbitrary code with that role's permissions."
@@ -107,6 +108,7 @@ TECHNIQUES = [
         "category": "pass_role",
         "severity": "critical",
         "required_actions": ["iam:PassRole", "ec2:RunInstances"],
+        "service_principal": "ec2.amazonaws.com",
         "description": (
             "Can launch an EC2 instance with a privileged instance profile and "
             "retrieve its credentials via the instance metadata service."

@@ -34,11 +34,12 @@ def render_png(graph: nx.DiGraph, output_path: str) -> str:
 
     for u, v, data in graph.edges(data=True):
         kind = data.get("kind", "")
+        color = "#e74c3c" if data.get("escalation") else EDGE_COLOR.get(kind, "#34495e")
         dot.edge(
             node_ids[u],
             node_ids[v],
             label=data.get("label", ""),
-            color=EDGE_COLOR.get(kind, "#34495e"),
+            color=color,
             style=EDGE_STYLE.get(kind, "solid"),
             fontsize="8",
         )
@@ -62,7 +63,7 @@ def to_mermaid(graph: nx.DiGraph) -> str:
         arrow = "-.->" if kind == "pass_role" else "-->"
         label = data.get("label", "")
         lines.append(f"    {node_ids[u]} {arrow}|{label}| {node_ids[v]}")
-        if kind == "escalation":
+        if data.get("escalation"):
             escalation_edges.append(idx)
 
     if escalation_edges:
