@@ -6,6 +6,8 @@ import argparse
 import os
 import sys
 
+from graphviz.backend.execute import ExecutableNotFound
+
 from .detect import run_detection
 from .parser import load_authorization_details
 from .render import render_png, to_mermaid
@@ -73,16 +75,22 @@ def main(argv: list[str] | None = None) -> int:
         f.write(to_markdown(findings, account_label))
     with open(mmd_path, "w", encoding="utf-8") as f:
         f.write(to_mermaid(graph) + "\n")
-    png_path = render_png(graph, png_stem + ".png")
 
     if args.emit_findings:
         write_shared_findings_jsonl(findings, args.emit_findings)
+
+    try:
+        png_path = render_png(graph, png_stem + ".png")
+    except ExecutableNotFound:
+        png_path = None
+        print("Skipped PNG render: graphviz's `dot` binary isn't installed.", file=sys.stderr)
 
     print(f"Principals analyzed: {graph.number_of_nodes()}")
     print(f"Findings: {len(findings)}")
     for finding in findings:
         print(f"  [{finding.severity.upper()}] {finding.principal_name}: {finding.technique_name}")
-    print(f"\nWrote {json_path}, {md_path}, {mmd_path}, {png_path}")
+    wrote = [json_path, md_path, mmd_path] + ([png_path] if png_path else [])
+    print(f"\nWrote {', '.join(wrote)}")
     return 0
 
 
